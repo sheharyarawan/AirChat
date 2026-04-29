@@ -7,6 +7,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import androidx.navigation.fragment.findNavController
 import com.example.airchat.R
 import com.example.airchat.viewmodel.BluetoothViewModel
 
@@ -50,7 +51,9 @@ class BluetoothSetupFragment : Fragment(R.layout.fragment_bluetooth_setup) {
 
             R.id.action_settings -> {
 
-                // We'll open SettingsFragment here later
+
+                findNavController().navigate(R.id.settingsFragment)
+
                 true
             }
 

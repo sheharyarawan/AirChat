@@ -1,4 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <item
+        android:id="@+id/bluetoothSetupFragment"
+        android:title="Status"
+        android:icon="@drawable/ic_bluetooth_search" />
+
+
+    <item
+        android:id="@+id/deviceListFragment"
+        android:title="Devices"
+        android:icon="@drawable/ic_search" />
+
+    <item
+        android:id="@+id/chatFragment"
+        android:title="Chat"
+        android:icon="@drawable/ic_chat" />
+
+
+
 </menu>
