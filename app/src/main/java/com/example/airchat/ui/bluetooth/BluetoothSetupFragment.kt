@@ -28,7 +28,7 @@ class BluetoothSetupFragment : Fragment(R.layout.fragment_bluetooth_setup) {
 
         setHasOptionsMenu(true)
 
-        val btnCheck = view.findViewById<Button>(R.id.CheckStatusBtn)
+        val btnCheck = view.findViewById<Button>(R.id.ScanDevicesBtn)
         val statusBluetooth = view.findViewById<TextView>(R.id.statusBluetooth)
 
         viewModel.status.observe(viewLifecycleOwner) { value ->

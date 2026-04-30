@@ -6,7 +6,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
+import android.util.Log
 import androidx.core.app.ActivityCompat
+import android.content.pm.PackageManager
 
 class BluetoothRepository(private val context: Context) {
 
@@ -19,63 +22,115 @@ class BluetoothRepository(private val context: Context) {
     fun checkBluetoothEnabled(): Boolean =
         bluetoothAdapter?.isEnabled == true
 
-    private fun hasScanPermission(): Boolean {
-        return androidx.core.app.ActivityCompat.checkSelfPermission(
-            context,
-            android.Manifest.permission.BLUETOOTH_SCAN
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    fun getPairedDevices(): List<BluetoothDevice> {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                !hasPermission(android.Manifest.permission.BLUETOOTH_CONNECT)
+            ) {
+                emptyList()
+            } else {
+                bluetoothAdapter?.bondedDevices?.toList().orEmpty()
+            }
+        } catch (_: SecurityException) {
+            emptyList()
+        }
     }
 
-    fun startScan(onDeviceFound: (BluetoothDevice) -> Unit): BroadcastReceiver {
+
+    private fun hasPermission(permission: String): Boolean {
+        return ActivityCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasScanPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            hasPermission(android.Manifest.permission.BLUETOOTH_SCAN) &&
+                hasPermission(android.Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            hasPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+
+
+    // 🔥 START SCAN (FIXED)
+    fun startScan(
+        onDeviceFound: (BluetoothDevice) -> Unit,
+        onScanFinished: () -> Unit
+    ): BroadcastReceiver? {
 
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
 
-                if (BluetoothDevice.ACTION_FOUND == intent?.action) {
+                when (intent?.action) {
 
-                    val device =
-                        intent.getParcelableExtra<BluetoothDevice>(
-                            BluetoothDevice.EXTRA_DEVICE
-                        )
+                    BluetoothAdapter.ACTION_DISCOVERY_STARTED -> {
+                        Log.d("BT_SCAN", "Discovery started")
+                    }
 
-                    device?.let { onDeviceFound(it) }
+                    BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                        Log.d("BT_SCAN", "Discovery finished")
+                        onScanFinished()
+                    }
+
+                    BluetoothDevice.ACTION_FOUND -> {
+
+                        val device =
+                            intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+
+                        Log.d("BT_SCAN", "Device found: ${device?.name} | ${device?.address}")
+
+                        device?.let { onDeviceFound(it) }
+                    }
                 }
             }
         }
 
-        val filter = IntentFilter(BluetoothDevice.ACTION_FOUND)
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_STARTED)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+        }
 
         try {
 
-            // 🔥 CHECK PERMISSION FIRST
             if (!hasScanPermission()) {
-                return receiver
+                Log.e("BT_SCAN", "Permission missing → scan blocked")
+                return null
+            }
+
+            // 🔥 IMPORTANT FIX: reset discovery
+            if (bluetoothAdapter?.isDiscovering == true) {
+                bluetoothAdapter.cancelDiscovery()
             }
 
             context.registerReceiver(receiver, filter)
-            bluetoothAdapter?.startDiscovery()
+
+            val started = bluetoothAdapter?.startDiscovery()
+            Log.d("BT_SCAN", "startDiscovery() = $started")
+            if (started != true) {
+                context.unregisterReceiver(receiver)
+                return null
+            }
 
         } catch (e: SecurityException) {
-            e.printStackTrace()
+            Log.e("BT_SCAN", "SecurityException: ${e.message}")
+            return null
         }
 
         return receiver
     }
 
+
     fun stopScan(receiver: BroadcastReceiver) {
+        try {
+            context.unregisterReceiver(receiver)
+        } catch (e: Exception) {
+            Log.e("BT_SCAN", "Receiver already unregistered")
+        }
 
         try {
-
-            if (hasScanPermission()) {
-                context.unregisterReceiver(receiver)
-            }
-
             bluetoothAdapter?.cancelDiscovery()
-
-        } catch (e: IllegalArgumentException) {
-            // receiver not registered
         } catch (e: SecurityException) {
-            e.printStackTrace()
+            Log.e("BT_SCAN", "cancelDiscovery failed")
         }
     }
 }

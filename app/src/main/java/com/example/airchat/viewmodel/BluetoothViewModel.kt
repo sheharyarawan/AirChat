@@ -3,6 +3,7 @@ package com.example.airchat.viewmodel
 import android.app.Application
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
@@ -18,27 +19,21 @@ class BluetoothViewModel(application: Application) : AndroidViewModel(applicatio
     private val _devices = MutableLiveData<List<BluetoothDevice>>(emptyList())
     val devices: LiveData<List<BluetoothDevice>> get() = _devices
 
-    private val deviceList = mutableListOf<BluetoothDevice>()
+    private val _isScanning = MutableLiveData(false)
+    val isScanning: LiveData<Boolean> get() = _isScanning
 
+    private val deviceList = mutableListOf<BluetoothDevice>()
     private var receiver: BroadcastReceiver? = null
 
+
     fun checkBluetooth() {
-
         _status.value = when {
-
-            !repository.checkBluetoothSupported() -> {
-                "NOT supported"
-            }
-
-            !repository.checkBluetoothEnabled() -> {
-                "InActive"
-            }
-
-            else -> {
-                "Active"
-            }
+            !repository.checkBluetoothSupported() -> "NOT supported"
+            !repository.checkBluetoothEnabled() -> "Inactive"
+            else -> "Active"
         }
     }
+
 
     fun startScan() {
 
@@ -52,17 +47,39 @@ class BluetoothViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
 
+        // 🔥 stop previous scan safely
+        receiver?.let { repository.stopScan(it) }
+        receiver = null
+
         deviceList.clear()
         _devices.value = emptyList()
 
-        _status.value = "Scanning..."
+        _status.value = "Scanning for nearby AirChat nodes..."
 
-        receiver = repository.startScan { device ->
+        receiver = repository.startScan(
+            onDeviceFound = { device ->
+                Log.d("BT_SCAN", "VM received: ${device.name}")
 
-            if (deviceList.none { it.address == device.address }) {
-                deviceList.add(device)
-                _devices.postValue(deviceList)
+                if (deviceList.none { it.address == device.address }) {
+                    deviceList.add(device)
+                    _devices.postValue(deviceList.toList())
+                }
+            },
+            onScanFinished = {
+                _isScanning.postValue(false)
+                if (deviceList.isEmpty()) {
+                    _status.postValue("Scan complete - no discoverable devices found")
+                } else {
+                    _status.postValue("Scan complete")
+                }
             }
+        )
+
+        if (receiver == null) {
+            _isScanning.value = false
+            _status.value = "Scan could not start (check permissions/location)"
+        } else {
+            _isScanning.value = true
         }
     }
 
@@ -70,8 +87,17 @@ class BluetoothViewModel(application: Application) : AndroidViewModel(applicatio
 
         receiver?.let {
             repository.stopScan(it)
+            receiver = null
         }
 
+        _isScanning.value = false
         _status.value = "Scan stopped"
+    }
+
+
+    override fun onCleared() {
+        super.onCleared()
+        receiver?.let { repository.stopScan(it) }
+        _isScanning.value = false
     }
 }
